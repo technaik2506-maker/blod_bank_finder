@@ -3,6 +3,7 @@
 A full-stack healthcare web application enabling seekers to locate nearby blood banks with available stock for a required blood group, view locations on an interactive map, call banks directly, and get directions—while providing secure, bank-scoped stock management for blood bank staff and facility/staff administration for administrators.
 
 > **Current Project Phase:** Phase 08 (Zero-Cost Deployment Preparation Complete — awaiting approval for Phase 09).
+> website link-->-  https://3e1cf831.blod-bank-finder.pages.dev
 
 ## Documentation
 
