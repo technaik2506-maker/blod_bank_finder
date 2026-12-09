@@ -13,6 +13,7 @@ import { LocationInput } from '../components/search/LocationInput';
 import { RadiusSelector } from '../components/search/RadiusSelector';
 import { Button } from '../components/ui/Button';
 import { useGeolocation } from '../hooks/useGeolocation';
+import { IS_MOCK_MODE } from '../services';
 import { PublicLayout } from '../layouts/PublicLayout';
 import {
   DEFAULT_SEARCH_RADIUS,
@@ -98,11 +99,17 @@ export function LandingPage() {
                   National Emergency Helpline: {NATIONAL_EMERGENCY_NUMBER}
                 </a>
               </div>
-              <p className="mt-3 text-xs text-slate-500">
-                Demonstration mode active: try <strong>Pune</strong>,{' '}
-                <strong>411001</strong>, <strong>Mumbai</strong>, or{' '}
-                <strong>400001</strong>.
-              </p>
+              {IS_MOCK_MODE ? (
+                <p className="mt-3 text-xs text-slate-500">
+                  Demonstration mode active: try <strong>Pune</strong>,{' '}
+                  <strong>411001</strong>, <strong>Mumbai</strong>, or{' '}
+                  <strong>400001</strong>.
+                </p>
+              ) : (
+                <p className="mt-3 text-xs text-slate-500">
+                  Search by city, postal code, or browser GPS for real-time verified stock.
+                </p>
+              )}
             </div>
 
             <div className="lg:col-span-7">

@@ -16,6 +16,9 @@ class BloodBankEntity:
     stock_last_updated_at: datetime | None
     created_at: datetime
     updated_at: datetime
+    city: str | None = None
+    state: str | None = None
+    pincode: str | None = None
 
 
 @dataclass
@@ -36,8 +39,7 @@ class UserEntity:
     is_active: bool
     created_at: datetime
     updated_at: datetime
-    # Phase 05 will store Argon2id password_hash here; Phase 03 keeps no plaintext passwords.
-    password_placeholder: str = ""
+    password_hash: str = ""
 
 
 @dataclass
@@ -48,3 +50,17 @@ class StockUpdateLogEntity:
     old_values: dict[str, int]
     new_values: dict[str, int]
     updated_at: datetime
+
+
+@dataclass
+class AuthSessionEntity:
+    id: int
+    user_id: int
+    family_id: str
+    token_jti: str
+    token_hash: str
+    created_at: datetime
+    expires_at: datetime
+    last_used_at: datetime | None = None
+    revoked_at: datetime | None = None
+    revoked_reason: str | None = None

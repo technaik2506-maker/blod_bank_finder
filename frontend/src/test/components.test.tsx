@@ -4,6 +4,24 @@ import { describe, expect, it, vi } from 'vitest';
 import { AuthProvider } from '../context/AuthContext';
 import { AppRoutes } from '../routes/AppRoutes';
 
+// Bind UI component suite to isolated mock services instead of live HTTP
+vi.mock('../services', async () => {
+  const [{ mockSearchService }, { mockAuthService }, { mockStaffService }, { mockAdminService }] =
+    await Promise.all([
+      import('../services/mock/searchService'),
+      import('../services/mock/authService'),
+      import('../services/mock/staffService'),
+      import('../services/mock/adminService'),
+    ]);
+  return {
+    IS_MOCK_MODE: true,
+    searchService: mockSearchService,
+    authService: mockAuthService,
+    staffService: mockStaffService,
+    adminService: mockAdminService,
+  };
+});
+
 // Lightweight mock for Leaflet map in jsdom environment
 vi.mock('../components/search/BloodBankMap', () => ({
   BloodBankMap: ({
@@ -43,7 +61,7 @@ describe('Blood Bank Finder Frontend Flows', () => {
     fireEvent.click(submitBtn);
 
     expect(
-      await screen.findByText(/matching blood banks/i),
+      await screen.findByText(/matching blood banks/i, undefined, { timeout: 3000 }),
     ).toBeInTheDocument();
     expect(screen.getByTestId('mock-leaflet-map')).toBeInTheDocument();
     expect(screen.getAllByText(/emergency: 112/i).length).toBeGreaterThan(0);
@@ -109,5 +127,26 @@ describe('Blood Bank Finder Frontend Flows', () => {
     expect(
       await screen.findByText(/Register New Blood Bank/i),
     ).toBeInTheDocument();
+  });
+
+  it('blocks staff user from entering admin routes with 403 unauthorized notice', async () => {
+    renderAppAt('/staff/login');
+
+    fireEvent.change(await screen.findByLabelText(/^username$/i), {
+      target: { value: 'staff_civic_01' },
+    });
+    fireEvent.change(screen.getByLabelText(/^password$/i), {
+      target: { value: 'DemoStaff@123' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: /sign in/i }));
+
+    expect(
+      await screen.findByText(/Civic Care Central Blood Bank/i),
+    ).toBeInTheDocument();
+
+    // Now render /admin/dashboard in an authenticated staff context? Same module auth state:
+    // Re-render at /admin/dashboard while mockAuthService still holds staff session
+    renderAppAt('/admin/dashboard');
+    expect(await screen.findByText(/Access Restricted \(403\)/i)).toBeInTheDocument();
   });
 });

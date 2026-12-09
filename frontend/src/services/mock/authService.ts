@@ -86,4 +86,8 @@ export const mockAuthService: IAuthService = {
     }
     return toSanitizedUser(record);
   },
+
+  async restoreSession(): Promise<AuthUser | null> {
+    return mockAuthService.getCurrentUser();
+  },
 };

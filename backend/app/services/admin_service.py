@@ -1,5 +1,6 @@
 from app.core.constants import UserRole
-from app.core.exceptions import ConflictError, NotFoundError
+from app.core.exceptions import BadRequestError, ConflictError, NotFoundError
+from app.core.security import hash_password
 from app.models.domain import BloodBankEntity, UserEntity
 from app.repositories.interfaces import BloodBankRepository, UserRepository
 from app.schemas.blood_bank import (
@@ -30,6 +31,9 @@ class AdminService:
             id=bank.id,
             name=bank.name,
             address=bank.address,
+            city=bank.city,
+            state=bank.state,
+            pincode=bank.pincode,
             phone=bank.phone,
             latitude=bank.latitude,
             longitude=bank.longitude,
@@ -62,6 +66,9 @@ class AdminService:
         created = self._bank_repo.create(
             name=payload.name,
             address=payload.address,
+            city=payload.city,
+            state=payload.state,
+            pincode=payload.pincode,
             phone=payload.phone,
             latitude=payload.latitude,
             longitude=payload.longitude,
@@ -102,6 +109,9 @@ class AdminService:
             bank_id,
             name=payload.name,
             address=payload.address,
+            city=payload.city,
+            state=payload.state,
+            pincode=payload.pincode,
             phone=payload.phone,
             latitude=payload.latitude,
             longitude=payload.longitude,
@@ -136,13 +146,17 @@ class AdminService:
                 f"Assigned blood bank #{payload.blood_bank_id} does not exist."
             )
 
-        # Password hashing with Argon2id will be wired in Phase 05.
+        try:
+            password_hash = hash_password(payload.password)
+        except ValueError as exc:
+            raise BadRequestError(str(exc), error_code="INVALID_PASSWORD") from exc
+
         user = self._user_repo.create_user(
             username=payload.username,
+            password_hash=password_hash,
             role=UserRole.STAFF,
             blood_bank_id=bank.id,
             now=utc_now(),
-            password_placeholder="PENDING_PHASE_05_HASH",
         )
         return self._to_user_response(user)
 

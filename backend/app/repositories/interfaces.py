@@ -3,6 +3,7 @@ from typing import Protocol
 
 from app.core.constants import BloodGroup, UserRole
 from app.models.domain import (
+    AuthSessionEntity,
     BloodBankEntity,
     BloodStockEntity,
     StockUpdateLogEntity,
@@ -24,6 +25,9 @@ class BloodBankRepository(Protocol):
         latitude: float,
         longitude: float,
         now: datetime,
+        city: str | None = None,
+        state: str | None = None,
+        pincode: str | None = None,
     ) -> BloodBankEntity: ...
 
     def update(
@@ -37,6 +41,9 @@ class BloodBankRepository(Protocol):
         longitude: float,
         is_active: bool,
         now: datetime,
+        city: str | None = None,
+        state: str | None = None,
+        pincode: str | None = None,
     ) -> BloodBankEntity | None: ...
 
     def deactivate(
@@ -55,13 +62,14 @@ class BloodStockRepository(Protocol):
         self, blood_group: BloodGroup
     ) -> list[tuple[BloodBankEntity, BloodStockEntity]]: ...
 
-    def update_bank_stocks(
+    def apply_stock_update_transaction(
         self,
         bank_id: int,
         updates: dict[BloodGroup, int],
         *,
+        actor_user_id: int | None,
         now: datetime,
-    ) -> tuple[dict[str, int], dict[str, int], list[BloodStockEntity]]: ...
+    ) -> tuple[BloodBankEntity, list[BloodStockEntity], StockUpdateLogEntity]: ...
 
 
 class UserRepository(Protocol):
@@ -76,14 +84,16 @@ class UserRepository(Protocol):
 
     def get_by_username(self, username: str) -> UserEntity | None: ...
 
+    def list_admins(self) -> list[UserEntity]: ...
+
     def create_user(
         self,
         *,
         username: str,
+        password_hash: str,
         role: UserRole,
         blood_bank_id: int | None,
         now: datetime,
-        password_placeholder: str = "",
     ) -> UserEntity: ...
 
     def update_staff(
@@ -110,3 +120,41 @@ class StockUpdateLogRepository(Protocol):
         new_values: dict[str, int],
         now: datetime,
     ) -> StockUpdateLogEntity: ...
+
+
+class AuthSessionRepository(Protocol):
+    def create_session(
+        self,
+        *,
+        user_id: int,
+        family_id: str,
+        token_jti: str,
+        token_hash: str,
+        expires_at: datetime,
+        now: datetime,
+    ) -> AuthSessionEntity: ...
+
+    def get_by_jti(self, token_jti: str) -> AuthSessionEntity | None: ...
+
+    def rotate_session_transaction(
+        self,
+        *,
+        current_jti: str,
+        current_token_hash: str,
+        new_jti: str,
+        new_token_hash: str,
+        new_expires_at: datetime,
+        now: datetime,
+    ) -> tuple[str, AuthSessionEntity | None]:
+        """Atomically rotate session. Returns (status, new_session).
+        status in {'ok', 'not_found', 'reuse_detected', 'expired'}.
+        """
+        ...
+
+    def revoke_session_by_jti(
+        self, token_jti: str, *, reason: str, now: datetime
+    ) -> bool: ...
+
+    def revoke_family(
+        self, family_id: str, *, reason: str, now: datetime
+    ) -> int: ...

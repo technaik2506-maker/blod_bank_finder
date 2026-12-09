@@ -24,6 +24,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         redoc_url="/redoc",
         openapi_url="/openapi.json",
     )
+    application.state.settings = cfg
 
     application.add_middleware(
         CORSMiddleware,

@@ -11,12 +11,13 @@ from datetime import datetime, timedelta
 from app.core.constants import ALL_BLOOD_GROUPS, BloodGroup, UserRole
 from app.core.exceptions import RepositoryError
 from app.models.domain import (
+    AuthSessionEntity,
     BloodBankEntity,
     BloodStockEntity,
     StockUpdateLogEntity,
     UserEntity,
 )
-from app.utils.time import utc_now
+from app.utils.time import ensure_utc, utc_now
 
 
 class InMemoryDataStore:
@@ -27,10 +28,12 @@ class InMemoryDataStore:
         self.blood_stocks: dict[int, dict[BloodGroup, BloodStockEntity]] = {}
         self.users: dict[int, UserEntity] = {}
         self.stock_logs: list[StockUpdateLogEntity] = []
+        self.auth_sessions: dict[str, AuthSessionEntity] = {}
         self._next_bank_id = 1
         self._next_stock_id = 1
         self._next_user_id = 1
         self._next_log_id = 1
+        self._next_session_id = 1
 
         if seed_demo_data:
             self.seed()
@@ -40,10 +43,12 @@ class InMemoryDataStore:
         self.blood_stocks.clear()
         self.users.clear()
         self.stock_logs.clear()
+        self.auth_sessions.clear()
         self._next_bank_id = 1
         self._next_stock_id = 1
         self._next_user_id = 1
         self._next_log_id = 1
+        self._next_session_id = 1
         if seed_demo_data:
             self.seed()
 
@@ -216,7 +221,8 @@ class InMemoryDataStore:
                     updated_at=stock_time,
                 )
 
-        # Seed demonstration staff metadata (auth handled in Phase 05)
+        # Seed non-privileged test-only user records (no hardcoded production passwords).
+        # Tests needing login against memory store should set password hashes explicitly or via AdminService.
         self.users[1] = UserEntity(
             id=1,
             username="admin_demo",
@@ -225,6 +231,7 @@ class InMemoryDataStore:
             is_active=True,
             created_at=hours_ago(720),
             updated_at=hours_ago(720),
+            password_hash="",
         )
         self.users[2] = UserEntity(
             id=2,
@@ -234,6 +241,7 @@ class InMemoryDataStore:
             is_active=True,
             created_at=hours_ago(600),
             updated_at=hours_ago(600),
+            password_hash="",
         )
         self._next_user_id = 3
 
@@ -261,6 +269,9 @@ class InMemoryBloodBankRepository:
         latitude: float,
         longitude: float,
         now: datetime,
+        city: str | None = None,
+        state: str | None = None,
+        pincode: str | None = None,
     ) -> BloodBankEntity:
         bank_id = self._store._next_bank_id
         self._store._next_bank_id += 1
@@ -268,6 +279,9 @@ class InMemoryBloodBankRepository:
             id=bank_id,
             name=name,
             address=address,
+            city=city,
+            state=state,
+            pincode=pincode,
             phone=phone,
             latitude=latitude,
             longitude=longitude,
@@ -302,12 +316,18 @@ class InMemoryBloodBankRepository:
         longitude: float,
         is_active: bool,
         now: datetime,
+        city: str | None = None,
+        state: str | None = None,
+        pincode: str | None = None,
     ) -> BloodBankEntity | None:
         bank = self._store.blood_banks.get(bank_id)
         if not bank:
             return None
         bank.name = name
         bank.address = address
+        bank.city = city
+        bank.state = state
+        bank.pincode = pincode
         bank.phone = phone
         bank.latitude = latitude
         bank.longitude = longitude
@@ -356,6 +376,39 @@ class InMemoryBloodStockRepository:
             if stock and stock.units_available > 0:
                 matches.append((deepcopy(bank), deepcopy(stock)))
         return matches
+
+    def apply_stock_update_transaction(
+        self,
+        bank_id: int,
+        updates: dict[BloodGroup, int],
+        *,
+        actor_user_id: int | None,
+        now: datetime,
+    ) -> tuple[BloodBankEntity, list[BloodStockEntity], StockUpdateLogEntity]:
+        bank = self._store.blood_banks.get(bank_id)
+        if not bank:
+            from app.core.exceptions import NotFoundError
+
+            raise NotFoundError(f"Blood bank #{bank_id} was not found.")
+
+        old_values, new_values, updated_rows = self.update_bank_stocks(
+            bank_id, updates, now=now
+        )
+        bank.stock_last_updated_at = now
+        bank.updated_at = now
+
+        log_id = self._store._next_log_id
+        self._store._next_log_id += 1
+        log_entry = StockUpdateLogEntity(
+            id=log_id,
+            blood_bank_id=bank_id,
+            user_id=actor_user_id,
+            old_values=dict(old_values),
+            new_values=dict(new_values),
+            updated_at=now,
+        )
+        self._store.stock_logs.append(log_entry)
+        return deepcopy(bank), updated_rows, deepcopy(log_entry)
 
     def update_bank_stocks(
         self,
@@ -416,26 +469,33 @@ class InMemoryUserRepository:
                 return deepcopy(user)
         return None
 
+    def list_admins(self) -> list[UserEntity]:
+        return [
+            deepcopy(user)
+            for user in self._store.users.values()
+            if user.role == UserRole.ADMIN
+        ]
+
     def create_user(
         self,
         *,
         username: str,
+        password_hash: str,
         role: UserRole,
         blood_bank_id: int | None,
         now: datetime,
-        password_placeholder: str = "",
     ) -> UserEntity:
         user_id = self._store._next_user_id
         self._store._next_user_id += 1
         user = UserEntity(
             id=user_id,
-            username=username,
+            username=username.strip().lower(),
             role=role,
             blood_bank_id=blood_bank_id,
             is_active=True,
             created_at=now,
             updated_at=now,
-            password_placeholder=password_placeholder,
+            password_hash=password_hash,
         )
         self._store.users[user_id] = user
         return deepcopy(user)
@@ -493,6 +553,97 @@ class InMemoryStockUpdateLogRepository:
         )
         self._store.stock_logs.append(entry)
         return deepcopy(entry)
+
+
+class InMemoryAuthSessionRepository:
+    def __init__(self, store: InMemoryDataStore) -> None:
+        self._store = store
+
+    def create_session(
+        self,
+        *,
+        user_id: int,
+        family_id: str,
+        token_jti: str,
+        token_hash: str,
+        expires_at: datetime,
+        now: datetime,
+    ) -> AuthSessionEntity:
+        session_id = self._store._next_session_id
+        self._store._next_session_id += 1
+        entity = AuthSessionEntity(
+            id=session_id,
+            user_id=user_id,
+            family_id=family_id,
+            token_jti=token_jti,
+            token_hash=token_hash,
+            created_at=now,
+            expires_at=expires_at,
+            last_used_at=now,
+        )
+        self._store.auth_sessions[token_jti] = entity
+        return deepcopy(entity)
+
+    def get_by_jti(self, token_jti: str) -> AuthSessionEntity | None:
+        item = self._store.auth_sessions.get(token_jti)
+        return deepcopy(item) if item else None
+
+    def rotate_session_transaction(
+        self,
+        *,
+        current_jti: str,
+        current_token_hash: str,
+        new_jti: str,
+        new_token_hash: str,
+        new_expires_at: datetime,
+        now: datetime,
+    ) -> tuple[str, AuthSessionEntity | None]:
+        current = self._store.auth_sessions.get(current_jti)
+        if not current:
+            return "not_found", None
+
+        if current.revoked_at is not None or current.token_hash != current_token_hash:
+            self.revoke_family(current.family_id, reason="reuse_detected", now=now)
+            return "reuse_detected", None
+
+        if ensure_utc(current.expires_at) <= ensure_utc(now):
+            current.revoked_at = now
+            current.revoked_reason = "expired"
+            return "expired", None
+
+        current.revoked_at = now
+        current.last_used_at = now
+        current.revoked_reason = "rotated"
+
+        replacement = self.create_session(
+            user_id=current.user_id,
+            family_id=current.family_id,
+            token_jti=new_jti,
+            token_hash=new_token_hash,
+            expires_at=new_expires_at,
+            now=now,
+        )
+        return "ok", replacement
+
+    def revoke_session_by_jti(
+        self, token_jti: str, *, reason: str, now: datetime
+    ) -> bool:
+        item = self._store.auth_sessions.get(token_jti)
+        if not item:
+            return False
+        if item.revoked_at is None:
+            item.revoked_at = now
+            item.revoked_reason = reason
+        return True
+
+    def revoke_family(self, family_id: str, *, reason: str, now: datetime) -> int:
+        count = 0
+        for item in self._store.auth_sessions.values():
+            if item.family_id == family_id and item.revoked_at is None:
+                item.revoked_at = now
+                item.revoked_reason = reason
+                count += 1
+        return count
 
 
 _default_store = InMemoryDataStore(seed_demo_data=True)

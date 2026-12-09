@@ -1,4 +1,3 @@
-import type { AuthUser } from '../../types/auth';
 import {
   BLOOD_GROUPS,
   type BankStockOverview,
@@ -7,16 +6,26 @@ import {
   type StockUpdateLogItem,
 } from '../../types/bloodBank';
 import type { IStaffService } from '../contracts';
+import { mockAuthService } from './authService';
 import { mockStore, simulateLatency } from './mockStore';
 
+async function resolveCurrentStaff() {
+  const user = await mockAuthService.getCurrentUser();
+  if (!user || user.role !== 'staff' || !user.blood_bank_id) {
+    throw new Error('Only authenticated staff assigned to a blood bank can access stock.');
+  }
+  return user;
+}
+
 export const mockStaffService: IStaffService = {
-  async getAssignedBankStock(bloodBankId: number): Promise<BankStockOverview> {
+  async getAssignedBankStock(): Promise<BankStockOverview> {
     await simulateLatency(200);
-    const bank = mockStore.bloodBanks.find((b) => b.id === bloodBankId);
+    const user = await resolveCurrentStaff();
+    const bank = mockStore.bloodBanks.find((b) => b.id === user.blood_bank_id);
     if (!bank) {
       throw new Error('Assigned blood bank not found in mock store.');
     }
-    const stocks = (mockStore.bloodStocks[bloodBankId] || []).map((row) => ({
+    const stocks = (mockStore.bloodStocks[bank.id] || []).map((row) => ({
       ...row,
     }));
 
@@ -34,15 +43,10 @@ export const mockStaffService: IStaffService = {
   },
 
   async updateAssignedBankStock(
-    user: AuthUser,
     entries: StockUpdateEntry[],
   ): Promise<BankStockOverview> {
     await simulateLatency(260);
-
-    if (user.role !== 'staff' || !user.blood_bank_id) {
-      throw new Error('Only staff assigned to a blood bank can update stock.');
-    }
-
+    const user = await resolveCurrentStaff();
     const bank = mockStore.bloodBanks.find((b) => b.id === user.blood_bank_id);
     if (!bank) {
       throw new Error('Assigned blood bank record was not found.');
@@ -120,10 +124,12 @@ export const mockStaffService: IStaffService = {
     };
   },
 
-  async getStockHistory(bloodBankId: number): Promise<StockUpdateLogItem[]> {
+  async getStockHistory(limit = 20, offset = 0): Promise<StockUpdateLogItem[]> {
     await simulateLatency(180);
+    const user = await resolveCurrentStaff();
     return mockStore.stockLogs
-      .filter((log) => log.blood_bank_id === bloodBankId)
+      .filter((log) => log.blood_bank_id === user.blood_bank_id)
+      .slice(offset, offset + limit)
       .map((log) => ({
         ...log,
         old_values: { ...log.old_values },

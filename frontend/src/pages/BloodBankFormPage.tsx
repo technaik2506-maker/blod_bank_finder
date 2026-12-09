@@ -40,10 +40,16 @@ export function BloodBankFormPage() {
 
   useEffect(() => {
     if (!isEditMode || !id) return;
+    const parsedId = Number(id);
+    if (!Number.isInteger(parsedId) || parsedId <= 0) {
+      setLoadError('Invalid blood bank identifier.');
+      setIsLoading(false);
+      return;
+    }
     setIsLoading(true);
     setLoadError(null);
     adminService
-      .getBloodBank(Number(id))
+      .getBloodBank(parsedId)
       .then((bank) => {
         setName(bank.name);
         setAddress(bank.address);
@@ -70,8 +76,10 @@ export function BloodBankFormPage() {
     if (address.trim().length < 8) {
       next.address = 'Please enter the complete street address.';
     }
-    if (!/^[+\d\s()-]{7,20}$/.test(phone.trim())) {
-      next.phone = 'Enter a valid contact phone number (7-20 characters).';
+    const cleanedPhone = phone.trim();
+    const digitCount = (cleanedPhone.match(/\d/g) || []).length;
+    if (!/^[+\d\s()-]{7,20}$/.test(cleanedPhone) || digitCount < 7) {
+      next.phone = 'Enter a valid contact phone number (7-20 characters, at least 7 digits).';
     }
     const latNum = Number(latitude);
     if (latitude.trim() === '' || Number.isNaN(latNum) || latNum < -90 || latNum > 90) {
@@ -105,7 +113,7 @@ export function BloodBankFormPage() {
         showToast({
           type: 'success',
           title: 'Blood bank updated',
-          description: 'Facility details saved in demonstration store.',
+          description: 'Facility details have been saved.',
         });
       } else {
         await adminService.createBloodBank({

@@ -24,16 +24,16 @@ export interface ISearchService {
 export interface IAuthService {
   login(payload: LoginPayload, expectedRole?: UserRole): Promise<AuthUser>;
   logout(): Promise<void>;
+  restoreSession(): Promise<AuthUser | null>;
   getCurrentUser(): Promise<AuthUser | null>;
 }
 
 export interface IStaffService {
-  getAssignedBankStock(bloodBankId: number): Promise<BankStockOverview>;
+  getAssignedBankStock(): Promise<BankStockOverview>;
   updateAssignedBankStock(
-    user: AuthUser,
     stocks: StockUpdateEntry[],
   ): Promise<BankStockOverview>;
-  getStockHistory(bloodBankId: number): Promise<StockUpdateLogItem[]>;
+  getStockHistory(limit?: number, offset?: number): Promise<StockUpdateLogItem[]>;
 }
 
 export interface IAdminService {

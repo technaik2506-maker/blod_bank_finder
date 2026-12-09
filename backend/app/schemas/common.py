@@ -1,5 +1,6 @@
 from datetime import datetime
 from typing import Any
+
 from pydantic import BaseModel
 
 
@@ -24,4 +25,5 @@ class HealthResponse(BaseModel):
     version: str
     environment: str
     repository: str
+    database: str
     timestamp: datetime

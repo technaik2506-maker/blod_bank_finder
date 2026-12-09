@@ -7,6 +7,7 @@ import {
   type ReactNode,
 } from 'react';
 import { authService } from '../services';
+import { registerSessionExpiredListener } from '../services/tokenStore';
 import type { AuthUser, LoginPayload, UserRole } from '../types/auth';
 
 export interface AuthContextValue {
@@ -24,11 +25,22 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     let active = true;
+    const unsubscribe = registerSessionExpiredListener(() => {
+      if (active) {
+        setUser(null);
+      }
+    });
+
     authService
-      .getCurrentUser()
+      .restoreSession()
       .then((currentUser) => {
         if (active) {
           setUser(currentUser);
+        }
+      })
+      .catch(() => {
+        if (active) {
+          setUser(null);
         }
       })
       .finally(() => {
@@ -38,6 +50,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       });
     return () => {
       active = false;
+      unsubscribe();
     };
   }, []);
 

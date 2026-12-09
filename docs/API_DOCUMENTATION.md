@@ -1,6 +1,6 @@
 # API Documentation — Blood Bank Finder (`/api/v1/`)
 
-> **Status:** Phase 03 Backend Implementation Active (Public `/health` and `/blood-banks/search` implemented with temporary in-memory repository; `/staff/*` and `/admin/*` routes wired behind Phase 05 auth boundary rejecting unauthenticated calls with `401`; `/auth/*` endpoints planned for Phase 05).
+> **Status:** Phase 06 Complete — React Frontend Integrated with FastAPI Backend, PostgreSQL Persistence, Hybrid JWT Auth, Single-Flight Refresh, and CSRF Protection.
 
 ## 1. Global API Conventions
 
@@ -9,8 +9,8 @@
 - **Timestamps:** ISO-8601 UTC strings (e.g., `"2026-12-09T17:15:00Z"`).
 - **Supported Blood Groups:** `"A+"`, `"A-"`, `"B+"`, `"B-"`, `"AB+"`, `"AB-"`, `"O+"`, `"O-"`
 - **Authentication Mechanism:**
-  - Protected endpoints authenticate via `HttpOnly` cookie (`access_token`).
-  - State-changing authenticated endpoints (`POST`, `PUT`, `PATCH`, `DELETE`, excluding `/auth/login`) require the `X-CSRF-Token` header matching the `csrf_token` cookie.
+  - Protected endpoints (`/auth/me`, `/staff/*`, `/admin/*`) authenticate via `Authorization: Bearer <access_token>` (15-minute JWT held in frontend memory).
+  - Refresh & logout (`/auth/refresh`, `/auth/logout`) authenticate via `HttpOnly` `refresh_token` cookie (7-day JWT backed by `auth_sessions`) and require the `X-CSRF-Token` header matching the `csrf_token` cookie.
 - **Standard Error Envelope:**
 
 ```json
@@ -27,10 +27,10 @@
 
 ## 2. Public Endpoints (No Authentication Required)
 
-### 2.1 Health Check *(Implemented — Phase 03, Public)*
+### 2.1 Health Check *(Implemented — Phase 03/04, Public)*
 `GET /api/v1/health`
 
-- **Purpose:** Verify API availability and current repository mode without exposing secrets or environment details.
+- **Purpose:** Verify API availability and live database connectivity (`SELECT 1` when `REPOSITORY_BACKEND=postgresql`) without exposing secrets or connection strings.
 - **Auth:** Public.
 - **Parameters:** None.
 - **Success Response (`200 OK`):**
@@ -40,12 +40,13 @@
   "service": "Blood Bank Finder API",
   "version": "1.0.0",
   "environment": "development",
-  "repository": "in_memory_phase_03",
-  "timestamp": "2026-12-09T17:55:12.334024Z"
+  "repository": "postgresql",
+  "database": "connected",
+  "timestamp": "2026-12-09T18:20:00Z"
 }
 ```
 - **Error Responses:**
-  - `503 Service Unavailable`: Database unreachable (Phase 04+).
+  - `503 Service Unavailable`: Database unreachable (`status: "degraded"`, `database: "disconnected"`).
 
 ---
 
@@ -103,13 +104,13 @@
 
 ---
 
-## 3. Authentication Endpoints *(Planned — Phase 05)*
+## 3. Authentication Endpoints *(Implemented — Phase 05)*
 
 ### 3.1 Login
 `POST /api/v1/auth/login`
 
-- **Purpose:** Authenticate an active Staff or Admin user, verify password with Argon2id, and set `HttpOnly` access/refresh cookies plus `csrf_token` cookie.
-- **Auth:** Public (Rate-limited).
+- **Purpose:** Authenticate an active Staff or Admin user, verify password with Argon2id, create a database refresh session in `auth_sessions`, return a short-lived Bearer access token, and set `HttpOnly` `refresh_token` + `csrf_token` cookies.
+- **Auth:** Public (Sliding-window rate-limited: `LOGIN_RATE_LIMIT_MAX_ATTEMPTS` per `LOGIN_RATE_LIMIT_WINDOW_SECONDS`).
 - **Request Body:**
 ```json
 {
@@ -118,9 +119,12 @@
 }
 ```
 - **Success Response (`200 OK`):**
-  - Sets cookies: `access_token` (HttpOnly), `refresh_token` (HttpOnly), `csrf_token` (readable by JS).
+  - Sets cookies: `refresh_token` (`HttpOnly`, `Path=/api/v1/auth`), `csrf_token` (`Path=/`).
 ```json
 {
+  "access_token": "<short-lived-jwt>",
+  "token_type": "bearer",
+  "expires_in": 900,
   "user": {
     "id": 12,
     "username": "staff_pune_01",
@@ -132,37 +136,46 @@
 }
 ```
 - **Error Responses:**
-  - `401 Unauthorized`: Invalid username or password (generic message, never reveals which field failed).
+  - `401 Unauthorized`: Generic `"Invalid username or password."` (`INVALID_CREDENTIALS`) — never reveals whether username or password failed.
   - `403 Forbidden`: Account is deactivated (`ACCOUNT_INACTIVE`).
   - `422 Unprocessable Entity`: Missing or malformed credentials.
-  - `429 Too Many Requests`: Login rate limit exceeded.
+  - `429 Too Many Requests`: Login rate limit exceeded (`RATE_LIMIT_EXCEEDED`).
 
 ---
 
 ### 3.2 Refresh Access Token
 `POST /api/v1/auth/refresh`
 
-- **Purpose:** Issue a fresh `access_token` cookie using a valid `refresh_token` cookie without requiring re-login.
+- **Purpose:** Atomically rotate the database refresh session, detect refresh token reuse (revoking the entire family on replay), issue a fresh Bearer `access_token`, and set rotated `refresh_token` + `csrf_token` cookies.
 - **Auth:** `refresh_token` HttpOnly cookie + `X-CSRF-Token` header.
 - **Request Body:** None.
 - **Success Response (`200 OK`):**
-  - Sets updated `access_token` (and refreshed `csrf_token`) cookies.
 ```json
 {
-  "message": "Token refreshed successfully."
+  "access_token": "<new-short-lived-jwt>",
+  "token_type": "bearer",
+  "expires_in": 900,
+  "user": {
+    "id": 12,
+    "username": "staff_pune_01",
+    "role": "staff",
+    "blood_bank_id": 3,
+    "blood_bank_name": "Sahyadri Blood Centre",
+    "is_active": true
+  }
 }
 ```
 - **Error Responses:**
-  - `401 Unauthorized`: Missing, expired, or invalid refresh token.
-  - `403 Forbidden`: CSRF mismatch or user account has been deactivated (`ACCOUNT_INACTIVE`).
+  - `401 Unauthorized`: Missing, expired, revoked, or reused refresh token (`REFRESH_TOKEN_REUSED` / `REFRESH_SESSION_INVALID`).
+  - `403 Forbidden`: CSRF mismatch (`CSRF_VALIDATION_FAILED`) or inactive account (`ACCOUNT_INACTIVE`).
 
 ---
 
 ### 3.3 Logout
 `POST /api/v1/auth/logout`
 
-- **Purpose:** Clear `access_token`, `refresh_token`, and `csrf_token` cookies to end the browser session.
-- **Auth:** Authenticated cookie + `X-CSRF-Token` (gracefully clears cookies even if access token expired).
+- **Purpose:** Revoke the current refresh session in PostgreSQL and clear `refresh_token` and `csrf_token` cookies.
+- **Auth:** `X-CSRF-Token` matching `csrf_token` cookie.
 - **Request Body:** None.
 - **Success Response (`200 OK`):**
 ```json
@@ -171,15 +184,15 @@
 }
 ```
 - **Error Responses:**
-  - `403 Forbidden`: CSRF validation failure (if CSRF cookie is present and mismatched).
+  - `403 Forbidden`: CSRF validation failure (`CSRF_VALIDATION_FAILED`).
 
 ---
 
 ### 3.4 Current User Profile
 `GET /api/v1/auth/me`
 
-- **Purpose:** Restore frontend session state and retrieve the authenticated user's role and assigned blood bank metadata.
-- **Auth:** `access_token` cookie (`admin` or `staff`).
+- **Purpose:** Return sanitized profile metadata for the authenticated staff or admin user.
+- **Auth:** `Authorization: Bearer <access_token>` (`admin` or `staff`).
 - **Success Response (`200 OK`):**
 ```json
 {
@@ -192,21 +205,20 @@
 }
 ```
 - **Error Responses:**
-  - `401 Unauthorized`: Missing or expired access token.
-  - `403 Forbidden`: User account is inactive.
+  - `401 Unauthorized`: Missing, invalid, or expired Bearer token.
+  - `403 Forbidden`: User account is inactive (`ACCOUNT_INACTIVE`).
 
 ---
 
-## 4. Staff Endpoints (Role: `staff` — *Wired Behind Phase 05 Auth Boundary*)
+## 4. Staff Endpoints (Role: `staff` — *Implemented & Protected*)
 
-> **Phase 03 Status:** Routes are registered and reject unauthenticated requests (`401 AUTHENTICATION_NOT_ENABLED`) until Phase 05 implements JWT + Argon2id authentication. Business logic in `StockService` is active and unit-tested.
-> **Security Invariant:** No staff endpoint accepts a `blood_bank_id` from the client. All queries and updates are scoped strictly to `current_user.blood_bank_id`.
+> **Security Invariant:** Requires `Authorization: Bearer <access_token>` for an active `staff` user. No staff endpoint accepts a `blood_bank_id` from the client; all queries and updates are scoped strictly to `current_user.blood_bank_id`.
 
 ### 4.1 Get Assigned Bank Stock
 `GET /api/v1/staff/blood-stock`
 
 - **Purpose:** Retrieve the assigned blood bank's details, latest stock update timestamp, and all 8 blood group quantities.
-- **Auth:** `require_staff` (`access_token` cookie).
+- **Auth:** `require_staff` (`Authorization: Bearer <access_token>`).
 - **Success Response (`200 OK`):**
 ```json
 {
@@ -302,9 +314,9 @@
 
 ---
 
-## 5. Admin Endpoints (Role: `admin` — *Wired Behind Phase 05 Auth Boundary*)
+## 5. Admin Endpoints (Role: `admin` — *Implemented & Protected*)
 
-> **Phase 03 Status:** Routes are registered behind `require_admin` and reject unauthenticated requests (`401 AUTHENTICATION_NOT_ENABLED`) until Phase 05. Business logic in `AdminService` is active and unit-tested.
+> **Security Invariant:** Requires `Authorization: Bearer <access_token>` for an active `admin` user. Staff and unauthenticated callers receive `403` / `401`.
 
 ### 5.1 Create Blood Bank
 `POST /api/v1/admin/blood-banks`
@@ -495,15 +507,15 @@
 
 ---
 
-## 7. Frontend Compatibility Assessment (Phase 03 vs Phase 02 Frontend)
+## 7. Frontend Compatibility & Phase 06 Integration Resolution
 
-The Phase 02 frontend was intentionally kept untouched during Phase 03. The following differences exist between the Phase 02 frontend TypeScript contracts (`frontend/src/types/bloodBank.ts`) and the implemented Phase 03 backend contracts (`backend/app/schemas/search.py`, `admin.py`, `stock.py`), to be reconciled during **Phase 06 (Frontend/Backend Integration)**:
+All Phase 03 vs Phase 02 contract differences were reconciled in **Phase 06 (Frontend/Backend Integration)** via the dedicated `frontend/src/services/api/` adapters and `frontend/src/services/apiClient.ts`:
 
-| Area | Frontend Expected Field / Shape | Phase 03 Backend Field / Shape | Required Phase 06 Integration Action |
+| Area | Frontend Expected Field / Shape | Backend Field / Shape | Phase 06 Resolution Implemented |
 | :--- | :--- | :--- | :--- |
-| Search Query GPS Params | `lat`, `lng` | `latitude`, `longitude` | Update frontend Axios `searchService` to send `latitude` and `longitude`. |
-| Search Response Top-Level | `blood_group`, `total_results`, `resolved_location` | `selected_blood_group`, `result_count`, `search_origin` | Map in Phase 06 Axios search adapter (or update frontend `SearchBloodBanksResponse` interface). |
-| Search Result Item | `id`, `name`, `stock_last_updated_at`, `freshness_status`, `outdated_warning` | `bank_id`, `bank_name`, `stock_updated_at`, `is_outdated` | Map `bank_id -> id`, `bank_name -> name`, `stock_updated_at -> stock_last_updated_at`, and derive `freshness_status`/`outdated_warning` from `is_outdated` in Phase 06 adapter. |
-| Admin List Responses | Unwrapped arrays (`BloodBank[]`, `StaffAccount[]`) for `listBloodBanks` / `listStaff` | Direct JSON arrays (`list[BloodBankResponse]`, `list[UserResponse]`) | Matches directly! Ensure `GET /admin/blood-banks` & `GET /admin/staff` pagination envelope (if added later) stays aligned. |
-| Staff History Response | `StockUpdateLogItem[]` | `list[StockUpdateLogResponse]` | Matches directly (`id`, `blood_bank_id`, `updated_by_user_id`, `updated_by_username`, `old_values`, `new_values`, `updated_at`). |
-| Admin Bank Update (`PUT`) | `UpdateBloodBankPayload` (`name`, `address`, `phone`, `latitude`, `longitude`, `is_active`) | `BloodBankUpdate` (identical fields) | Matches directly! |
+| Search Query GPS Params | `lat`, `lng` | `latitude`, `longitude` | `apiSearchService` maps `{ lat, lng }` to `{ latitude, longitude }` on `GET /blood-banks/search`. |
+| Search Response Top-Level | `blood_group`, `total_results`, `resolved_location` | `selected_blood_group`, `result_count`, `search_origin` | `apiSearchService` maps backend response keys into `SearchBloodBanksResponse`. |
+| Search Result Item | `id`, `name`, `stock_last_updated_at`, `freshness_status`, `outdated_warning` | `bank_id`, `bank_name`, `stock_updated_at`, `is_outdated` | `apiSearchService` maps fields cleanly and derives `freshness_status` / `"MAY BE OUTDATED"` from server `is_outdated`. |
+| Admin Bank Deactivation | `deactivateBloodBank(id) -> BloodBank` | `PATCH /admin/blood-banks/{id}/deactivate` returns `BloodBankDeactivateResponse` | `apiAdminService.deactivateBloodBank(id)` executes `PATCH .../deactivate` then `GET /admin/blood-banks/{id}` to return the updated `BloodBank`. |
+| Staff Isolation | `IStaffService` zero-bank-ID signatures | `GET/PUT /staff/blood-stock`, `GET /staff/stock-history` | Removed frontend `blood_bank_id` arguments from `IStaffService` and `StaffDashboardPage`; backend resolves bank exclusively from the authenticated user. |
+| Auth Login & Refresh | In-memory access JWT + `HttpOnly` refresh cookie + reload restore | `POST /auth/login`, `/refresh`, `/logout`, `GET /auth/me` | `tokenStore.ts` holds access JWT in memory only; `apiClient.ts` attaches `Authorization: Bearer` & `X-CSRF-Token`, coalesces concurrent `401`s onto single-flight `/auth/refresh`, and `AuthContext` calls `restoreSession()` on mount. |

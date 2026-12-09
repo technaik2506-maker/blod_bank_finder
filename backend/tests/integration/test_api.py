@@ -12,7 +12,7 @@ class TestPublicEndpoints:
         assert resp.status_code == 200
         data = resp.json()
         assert data["status"] == "ok"
-        assert data["repository"] == "in_memory_phase_03"
+        assert data["repository"] == "in_memory"
         assert resp.headers.get("x-content-type-options") == "nosniff"
 
     def test_swagger_and_redoc_available(self, client: TestClient) -> None:

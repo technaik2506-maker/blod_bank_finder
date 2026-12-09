@@ -67,26 +67,17 @@ class StockService:
         *,
         updated_by_user_id: int | None = None,
     ) -> BankStockOverviewResponse:
-        bank = self._bank_repo.get_by_id(bank_id)
-        if not bank:
-            raise NotFoundError(f"Blood bank #{bank_id} was not found.")
-
         now = utc_now()
         updates = {
             item.blood_group: item.units_available for item in payload.stocks
         }
-        old_values, new_values, updated_rows = self._stock_repo.update_bank_stocks(
-            bank_id, updates, now=now
-        )
-        updated_bank = self._bank_repo.touch_stock_timestamp(bank_id, now=now)
-        assert updated_bank is not None
-
-        self._log_repo.create_log(
-            blood_bank_id=bank_id,
-            user_id=updated_by_user_id,
-            old_values=old_values,
-            new_values=new_values,
-            now=now,
+        updated_bank, updated_rows, _log = (
+            self._stock_repo.apply_stock_update_transaction(
+                bank_id,
+                updates,
+                actor_user_id=updated_by_user_id,
+                now=now,
+            )
         )
 
         return BankStockOverviewResponse(

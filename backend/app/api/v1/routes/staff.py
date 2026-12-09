@@ -9,14 +9,14 @@ from app.schemas.stock import (
 )
 from app.services.stock_service import StockService
 
-router = APIRouter(prefix="/staff", tags=["Staff (Auth Required - Phase 05)"])
+router = APIRouter(prefix="/staff", tags=["Staff"])
 
 
 @router.get(
     "/blood-stock",
     response_model=BankStockOverviewResponse,
     summary="Get Assigned Blood Bank Stock",
-    description="Protected staff endpoint (enforced in Phase 05). Resolves blood bank strictly from authenticated identity.",
+    description="Protected staff endpoint. Resolves blood bank strictly from authenticated identity.",
 )
 def get_staff_blood_stock(
     current_user: UserEntity = Depends(require_staff),
@@ -30,7 +30,7 @@ def get_staff_blood_stock(
     "/blood-stock",
     response_model=BankStockOverviewResponse,
     summary="Update Assigned Blood Bank Stock",
-    description="Protected staff endpoint (enforced in Phase 05). Updates all 8 blood groups for the staff member's assigned bank.",
+    description="Protected staff endpoint. Updates all 8 blood groups for the staff member's assigned bank.",
 )
 def update_staff_blood_stock(
     payload: StockUpdateRequest,
@@ -49,7 +49,7 @@ def update_staff_blood_stock(
     "/stock-history",
     response_model=list[StockUpdateLogResponse],
     summary="Get Assigned Bank Stock Update History",
-    description="Protected staff endpoint (enforced in Phase 05). Returns stock audit logs for the assigned bank.",
+    description="Protected staff endpoint. Returns stock audit logs for the assigned bank.",
 )
 def get_staff_stock_history(
     limit: int = Query(default=20, ge=1, le=100),

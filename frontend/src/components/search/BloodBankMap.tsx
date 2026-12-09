@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef } from 'react';
 import L from 'leaflet';
 import { MapContainer, Marker, Popup, TileLayer, useMap } from 'react-leaflet';
+import { IS_MOCK_MODE } from '../../services';
 import type { ResolvedLocation, SearchResultBank } from '../../types/bloodBank';
 
 interface BloodBankMapProps {
@@ -90,7 +91,7 @@ export function BloodBankMap({
     <div className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-card">
       <div className="flex items-center justify-between border-b border-slate-200 px-4 py-2.5">
         <span className="text-xs font-semibold uppercase tracking-wide text-slate-600">
-          Interactive Map (Demo Coordinates)
+          Interactive Map{IS_MOCK_MODE ? ' (Demo Coordinates)' : ''}
         </span>
         <span className="text-xs text-slate-500">
           Click any marker or card to focus

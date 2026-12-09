@@ -136,28 +136,33 @@ flowchart LR
 
 ## 4. Authentication & Authorization Architecture
 
-### 4.1 Token Strategy: HttpOnly Cookies + CSRF Protection
-Instead of storing JWTs in `localStorage` (which is vulnerable to XSS exfiltration), authentication uses **HttpOnly cookies**:
+### 4.1 Hybrid Token Strategy: In-Memory Access JWT + HttpOnly Refresh Cookie + CSRF Protection
+To combine strong XSS resilience with clean SPA authorization:
 
-1. **Access Token (`access_token` cookie):**
-   - Signed JWT (HS256 with strong `JWT_SECRET_KEY` from environment).
-   - Claims: `sub` (user ID), `role` (`admin` | `staff`), `type: "access"`, `exp`, `iat`.
-   - Short lifetime: **15 minutes** (configurable).
-   - Attributes: `HttpOnly=True`, `SameSite="lax"`, `Secure=<env>` (`True` in HTTPS production, `False` in local HTTP development), `Path="/api/v1"`.
-2. **Refresh Token (`refresh_token` cookie):**
-   - Signed JWT using `JWT_REFRESH_SECRET_KEY` (or distinct claim `type: "refresh"`).
-   - Claims: `sub` (user ID), `type: "refresh"`, `exp`, `iat`.
-   - Longer lifetime: **7 days** (configurable).
-   - Attributes: `HttpOnly=True`, `SameSite="lax"`, `Secure=<env>`, `Path="/api/v1/auth"`.
-3. **CSRF Protection (Double-Submit Cookie):**
-   - On login/refresh, the backend sets a non-HttpOnly `csrf_token` cookie (cryptographically random token).
-   - For all state-changing cookie-authenticated requests (`POST`, `PUT`, `PATCH`, `DELETE` except `/auth/login`), Axios reads `csrf_token` from `document.cookie` and sends it in the `X-CSRF-Token` request header.
-   - Backend CSRF middleware/dependency verifies `header == cookie` in constant time (`secrets.compare_digest`).
+1. **Access Token (Returned in JSON, Held in Frontend Memory Only):**
+   - Signed JWT (`HS256` with `JWT_ACCESS_SECRET` from environment, distinct from refresh secret).
+   - Sent by the frontend via `Authorization: Bearer <access_token>` (never persisted in `localStorage` or `sessionStorage`).
+   - Claims: `sub` (user ID), `role` (`admin` | `staff`), `type: "access"`, `iss`, `aud`, `iat`, `exp`, `jti`.
+   - Short lifetime: **15 minutes** (`ACCESS_TOKEN_EXPIRE_MINUTES=15`).
+2. **Refresh Token (`refresh_token` HttpOnly Cookie):**
+   - Signed JWT (`HS256` with `JWT_REFRESH_SECRET` from environment).
+   - Claims: `sub` (user ID), `type: "refresh"`, `fam` (session family ID), `iss`, `aud`, `iat`, `exp`, `jti`.
+   - Longer lifetime: **7 days** (`REFRESH_TOKEN_EXPIRE_DAYS=7`).
+   - Cookie Attributes: `HttpOnly=True`, `SameSite="lax"` (`COOKIE_SAMESITE`), `Secure=True` in production (`COOKIE_SECURE`), `Path="/api/v1/auth"`.
+   - **Database Persistence (`auth_sessions`):** Only the SHA-256 hash (`token_hash`) and `token_jti` are stored in PostgreSQL — raw refresh tokens are never persisted.
+   - **Rotation & Reuse Detection:** Every `POST /api/v1/auth/refresh` atomically revokes the used session (`revoked_reason="rotated"`) and issues a new refresh token in the same `family_id`. Replaying an already-revoked token triggers family-wide revocation (`revoked_reason="reuse_detected"`) and returns `401 REFRESH_TOKEN_REUSED`.
+3. **CSRF Protection (Double-Submit Cookie on Cookie Endpoints):**
+   - Login and refresh set a readable `csrf_token` cookie (`Path="/"`, `HttpOnly=False`, `SameSite="lax"`, `Secure` in prod) so the SPA can read it via `document.cookie` across all frontend routes and echo it to `/api/v1/auth/*`.
+   - Cookie-authenticated state-changing endpoints (`POST /api/v1/auth/refresh`, `POST /api/v1/auth/logout`) verify `X-CSRF-Token` header equals `csrf_token` cookie using constant-time `secrets.compare_digest`.
+4. **Password Policy & Hashing:**
+   - Passwords require 8–128 non-whitespace characters and are hashed using **Argon2id** (`argon2-cffi`, `time_cost=3`, `memory_cost=65536`, `parallelism=4`).
+5. **Admin Bootstrap CLI:**
+   - Initial admin accounts are created strictly via `python -m app.cli.create_admin --username <name>` (interactive `getpass` or `--password-stdin`), with duplicate-bootstrap protection and zero public HTTP registration.
 
 ### 4.2 Role-Based Access Control (RBAC) & Bank Isolation
 - **Public (`seeker`):** Unauthenticated access to `GET /api/v1/health` and `GET /api/v1/blood-banks/search`.
 - **Authenticated Dependency (`get_current_user`):**
-  1. Extracts `access_token` from cookies.
+  1. Extracts the Bearer `access_token` from the `Authorization` header.
   2. Verifies JWT signature, expiry, and `type == "access"`.
   3. Queries `users` table by `id` (`sub`).
   4. Rejects with `401` if user not found, or `403` (`ACCOUNT_INACTIVE`) if `user.is_active` is `False`.
@@ -222,12 +227,12 @@ blood-bank-finder/
     │   ├── __init__.py
     │   ├── main.py                   # FastAPI app factory, CORS, exception handlers, router registration
     │   ├── core/                     # Settings (Pydantic BaseSettings), security (Argon2/JWT), constants
-    │   ├── db/                       # SQLAlchemy engine, SessionLocal, Base, get_db dependency
-    │   ├── middleware/               # CSRF validation, rate limiting, security headers, request logging
-    │   ├── models/                   # SQLAlchemy ORM models (User, BloodBank, BloodStock, StockUpdateLog)
+    │   ├── db/                       # SQLAlchemy Base, engine, sessionmaker, get_db_session, health probe
+    │   ├── middleware/               # Security headers, CSRF validation (Phase 05), rate limiting (Phase 05)
+    │   ├── models/                   # Domain entities (domain.py) + SQLAlchemy ORM models (orm.py)
     │   ├── schemas/                  # Pydantic v2 request/response DTOs
-    │   ├── repositories/             # Parameterized DB query classes per aggregate
-    │   ├── services/                 # Business logic (search, geocoding, auth, stock, admin)
+    │   ├── repositories/             # Repository protocols, SqlAlchemy* repositories, InMemory* test store
+    │   ├── services/                 # Business logic (search, geocoding, stock, admin)
     │   ├── api/
     │   │   ├── deps.py               # Auth & RBAC dependencies (get_current_user, require_staff, require_admin)
     │   │   └── v1/

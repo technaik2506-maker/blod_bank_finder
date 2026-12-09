@@ -138,9 +138,10 @@ Separated cleanly into:
 ### Database Design Principles
 Normalized relational schema in PostgreSQL with Alembic migrations:
 1. `users` (`id`, `username`, `password_hash`, `role`, `blood_bank_id`, `is_active`, `created_at`, `updated_at`)
-2. `blood_banks` (`id`, `name`, `address`, `phone`, `latitude`, `longitude`, `is_active`, `stock_last_updated_at`, `created_at`, `updated_at`)
-3. `blood_stock` (`id`, `blood_bank_id`, `blood_group`, `units_available`, `updated_at`)
-4. `stock_update_logs` (`id`, `blood_bank_id`, `user_id`, `old_values`, `new_values`, `updated_at`)
+2. `auth_sessions` (`id`, `user_id`, `family_id`, `token_jti`, `token_hash`, `created_at`, `expires_at`, `last_used_at`, `revoked_at`, `revoked_reason`)
+3. `blood_banks` (`id`, `name`, `address`, `city`, `state`, `pincode`, `phone`, `latitude`, `longitude`, `is_active`, `stock_last_updated_at`, `created_at`, `updated_at`)
+4. `blood_stock` (`id`, `blood_bank_id`, `blood_group`, `units_available`, `updated_at`)
+5. `stock_update_logs` (`id`, `blood_bank_id`, `actor_user_id`, `old_values`, `new_values`, `created_at`)
 
 Constraints enforced at DB and schema level:
 - Unique usernames
@@ -156,13 +157,15 @@ Constraints enforced at DB and schema level:
 ## 7. Security Requirements
 
 - Argon2id password hashing (no plaintext passwords).
-- JWT authentication stored in `HttpOnly` cookies (short-lived access token + refresh token) with `SameSite`, `Secure` (in HTTPS production), and double-submit `X-CSRF-Token` protection.
+- Hybrid JWT authentication: short-lived access token (`15m`, held in frontend memory and sent via `Authorization: Bearer`) + longer-lived refresh token (`7d`, `HttpOnly` cookie backed by hashed `auth_sessions` with atomic rotation and reuse detection) + double-submit `X-CSRF-Token` protection on cookie-authenticated endpoints.
 - Role-based authorization middleware/dependencies (`seeker` public, `staff`, `admin`) enforcing `is_active` checks.
-- **Critical Authorization Rule:** Never trust a `blood_bank_id` supplied by the frontend for staff stock updates; always derive the bank ID from the authenticated user's server-side record.
+- **Critical Authorization Rule:** Never trust a `blood_bank_id` supplied by the frontend for staff stock updates; the frontend passes no bank ID and the backend always derives it from the authenticated user's server-side record.
+- **Runtime Mode:** Production and default development runs connect directly to the FastAPI backend (`VITE_API_BASE_URL`); mock services are retained solely for Vitest suites or explicit dev opt-in (`VITE_USE_MOCK_DATA=true`) with zero silent mock fallback on backend failure.
 - Only administrators may create staff accounts or add/edit/deactivate blood banks.
 - Parameterized SQLAlchemy ORM queries (SQL injection protection).
 - Server-side input validation via Pydantic.
-- Rate limiting on authentication endpoints where appropriate.
+- Rate limiting on authentication endpoints (normalized by client IP + lowercased username) and uniform Argon2id timing mitigation on unknown usernames.
+- Input validation (strict blood group, coordinate bounds, stripped bank names, >= 7 digit phone validation, and `http(s)://` URI scheme check on external directions links).
 - Secure error handling (never leak password hashes, secrets, stack traces, or unnecessary personal data).
 - Never commit `.env` files or secrets to Git.
 
@@ -187,7 +190,12 @@ All project documentation must remain synchronized with the implementation:
 - `docs/DATABASE_DESIGN.md` — Schema, ER diagram, relationships, indexes, and constraints.
 - `docs/API_DOCUMENTATION.md` — `/api/v1/` endpoints, schemas, status codes, and auth requirements.
 - `docs/DATA_FLOW.md` — End-to-end workflows and Mermaid sequence/flow diagrams.
-- `TESTING.md` — Test suites executed, results, and known failures (Phase 07).
+- `docs/TESTING_REPORT.md` — Phase 07 automated, static, dependency, responsive, and live E2E test execution results.
+- `docs/SECURITY_REVIEW.md` — Phase 07 application security audit, fixes applied, and remaining operational risks.
+- `docs/INFRASTRUCTURE.md` — Zero-cost hosting architecture (Cloudflare Pages + Functions proxy, Render FastAPI, Neon PostgreSQL, GitHub Actions CI).
+- `docs/PRODUCTION_SETUP.md` — Windows 11 / PowerShell setup instructions for Neon, Render, and Cloudflare Pages.
+- `docs/BACKUP_AND_RESTORE.md` — Database backup/restore (`pg_dump`/`pg_restore`) and local presentation backup runbook.
+- `TESTING.md` — Final test summary/evidence index (Phase 10 consolidation).
 - `README.md` — Overview, prerequisites, setup, environment variables, and local dev commands.
 
 ---

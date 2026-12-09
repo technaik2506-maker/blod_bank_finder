@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import { NavLink } from 'react-router-dom';
 import { Droplet } from 'lucide-react';
+import { IS_MOCK_MODE } from '../../services';
 
 export interface SidebarNavItem {
   label: string;
@@ -58,12 +59,21 @@ export function DashboardSidebar({
       </nav>
 
       <div className="border-t border-slate-200 p-4">
-        <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
-          <p className="font-semibold">Phase 02 Demo Mode</p>
-          <p className="mt-0.5 text-amber-800">
-            Actions update local mock data only. Real DB &amp; RBAC are added in Phases 03–05.
-          </p>
-        </div>
+        {IS_MOCK_MODE ? (
+          <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
+            <p className="font-semibold">Development Mock Mode</p>
+            <p className="mt-0.5 text-amber-800">
+              VITE_USE_MOCK_DATA=true is active. Updates stay in local mock memory.
+            </p>
+          </div>
+        ) : (
+          <div className="rounded-lg border border-slate-200 bg-slate-50 p-3 text-xs text-slate-600">
+            <p className="font-semibold text-slate-800">Protected Workspace</p>
+            <p className="mt-0.5">
+              Changes are saved directly to the database with audit logging.
+            </p>
+          </div>
+        )}
       </div>
     </div>
   );

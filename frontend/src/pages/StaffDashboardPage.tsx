@@ -61,13 +61,13 @@ export function StaffDashboardPage() {
   const [loadError, setLoadError] = useState<string | null>(null);
 
   const loadData = useCallback(async () => {
-    if (!user?.blood_bank_id) return;
+    if (!user) return;
     setIsLoading(true);
     setLoadError(null);
     try {
       const [stockData, logData] = await Promise.all([
-        staffService.getAssignedBankStock(user.blood_bank_id),
-        staffService.getStockHistory(user.blood_bank_id),
+        staffService.getAssignedBankStock(),
+        staffService.getStockHistory(),
       ]);
       setOverview(stockData);
       setHistory(logData);
@@ -80,7 +80,7 @@ export function StaffDashboardPage() {
     } finally {
       setIsLoading(false);
     }
-  }, [user?.blood_bank_id]);
+  }, [user]);
 
   useEffect(() => {
     void loadData();
@@ -149,10 +149,8 @@ export function StaffDashboardPage() {
         blood_group: group,
         units_available: Number(draftValues[group].trim()),
       }));
-      const updated = await staffService.updateAssignedBankStock(user, payload);
-      const updatedHistory = await staffService.getStockHistory(
-        updated.blood_bank.id,
-      );
+      const updated = await staffService.updateAssignedBankStock(payload);
+      const updatedHistory = await staffService.getStockHistory();
       setOverview(updated);
       setHistory(updatedHistory);
       setDraftValues(buildDraftMap(updated));

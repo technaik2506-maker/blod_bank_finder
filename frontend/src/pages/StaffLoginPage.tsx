@@ -29,23 +29,6 @@ export function StaffLoginPage() {
         icon={<Building2 className="h-5 w-5" aria-hidden="true" />}
         alternatePortalLabel="Administrator Login →"
         alternatePortalTo="/admin/login"
-        demoCredentials={[
-          {
-            label: 'Civic Care Staff (Active)',
-            username: 'staff_civic_01',
-            password: 'DemoStaff@123',
-          },
-          {
-            label: 'Mercy Cross Staff (Active)',
-            username: 'staff_mercy_01',
-            password: 'DemoStaff@123',
-          },
-          {
-            label: 'Westside Staff (Inactive Demo)',
-            username: 'staff_westside_01',
-            password: 'DemoStaff@123',
-          },
-        ]}
         onSubmit={handleLogin}
       />
     </PublicLayout>

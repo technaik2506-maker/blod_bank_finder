@@ -29,13 +29,6 @@ export function AdminLoginPage() {
         icon={<ShieldCheck className="h-5 w-5" aria-hidden="true" />}
         alternatePortalLabel="Staff Login →"
         alternatePortalTo="/staff/login"
-        demoCredentials={[
-          {
-            label: 'System Administrator',
-            username: 'admin_demo',
-            password: 'DemoAdmin@123',
-          },
-        ]}
         onSubmit={handleLogin}
       />
     </PublicLayout>

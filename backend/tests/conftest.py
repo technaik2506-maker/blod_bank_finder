@@ -5,6 +5,7 @@ from fastapi.testclient import TestClient
 
 from app.api.deps import get_data_store, get_geocoding_provider_dep
 from app.core.config import Settings
+from app.core.rate_limit import get_login_rate_limiter
 from app.main import create_app
 from app.repositories.memory import (
     InMemoryBloodBankRepository,
@@ -39,6 +40,13 @@ class FakeGeocodingProvider:
         if key not in self.mapping:
             raise LocationNotFoundError(f"No match for '{query}'.")
         return self.mapping[key]
+
+
+@pytest.fixture(autouse=True)
+def reset_rate_limiter() -> Generator[None, None, None]:
+    get_login_rate_limiter().reset()
+    yield
+    get_login_rate_limiter().reset()
 
 
 @pytest.fixture()
@@ -111,6 +119,7 @@ def client(
     settings = Settings(
         APP_ENV="test",
         APP_DEBUG=False,
+        REPOSITORY_BACKEND="memory",
         FRONTEND_ORIGINS="http://localhost:5173",
     )
     app = create_app(settings=settings)

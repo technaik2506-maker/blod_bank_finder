@@ -1,5 +1,6 @@
 import { Link } from 'react-router-dom';
 import { Droplet, PhoneCall } from 'lucide-react';
+import { IS_MOCK_MODE } from '../../services';
 import {
   NATIONAL_EMERGENCY_NUMBER,
   PUBLIC_DISCLAIMER,
@@ -64,7 +65,10 @@ export function Footer() {
         </div>
 
         <div className="mt-8 flex flex-col gap-2 border-t border-slate-100 pt-6 text-xs text-slate-500 sm:flex-row sm:items-center sm:justify-between">
-          <p>Blood Bank Finder — Phase 02 Frontend Demonstration (Mock Data Mode)</p>
+          <p>
+            Blood Bank Finder
+            {IS_MOCK_MODE ? ' — Development Mock Data Mode' : ' — Real-Time Availability Portal'}
+          </p>
           <p>Maps powered by Leaflet &amp; OpenStreetMap contributors</p>
         </div>
       </div>

@@ -73,8 +73,8 @@ export function AdminStaffPage() {
       next.username =
         'Username must be 3-32 characters (letters, numbers, underscores).';
     }
-    if (password.length < 8) {
-      next.password = 'Password must be at least 8 characters.';
+    if (!password.trim() || password.length < 8 || password.length > 128) {
+      next.password = 'Password must be 8-128 non-whitespace characters.';
     }
     if (!selectedBankId) {
       next.blood_bank_id = 'Please select an assigned blood bank.';

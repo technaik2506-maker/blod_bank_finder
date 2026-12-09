@@ -14,6 +14,7 @@ import { LoadingSkeleton } from '../components/ui/LoadingSkeleton';
 import { useBloodSearch } from '../hooks/useBloodSearch';
 import { useGeolocation } from '../hooks/useGeolocation';
 import { PublicLayout } from '../layouts/PublicLayout';
+import { IS_MOCK_MODE } from '../services';
 import {
   BLOOD_GROUPS,
   DEFAULT_SEARCH_RADIUS,
@@ -162,9 +163,11 @@ export function SearchResultsPage() {
             <ArrowLeft className="h-4 w-4" aria-hidden="true" />
             Back to Home
           </Link>
-          <span className="rounded-full border border-slate-200 bg-white px-3 py-1 text-xs font-medium text-slate-600">
-            Demonstration Mode (Mock Blood Bank Dataset)
-          </span>
+          {IS_MOCK_MODE && (
+            <span className="rounded-full border border-amber-200 bg-amber-50 px-3 py-1 text-xs font-medium text-amber-800">
+              Development Mock Mode
+            </span>
+          )}
         </div>
 
         {/* Refine Search Bar */}
@@ -213,8 +216,14 @@ export function SearchResultsPage() {
 
           <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-4">
             <p className="text-xs text-slate-500">
-              Demo cities/pincodes: <strong>Pune</strong>, <strong>411001</strong>,{' '}
-              <strong>Mumbai</strong>, <strong>400001</strong>, <strong>Delhi</strong>
+              {IS_MOCK_MODE ? (
+                <>
+                  Demo cities/pincodes: <strong>Pune</strong>, <strong>411001</strong>,{' '}
+                  <strong>Mumbai</strong>, <strong>400001</strong>, <strong>Delhi</strong>
+                </>
+              ) : (
+                'Enter a city or postal pincode, or use your current GPS location.'
+              )}
             </p>
             <Button
               type="submit"
@@ -255,7 +264,24 @@ export function SearchResultsPage() {
               <Button
                 variant="outline"
                 size="sm"
-                onClick={() => setSearchParams(searchParams)}
+                onClick={() => {
+                  const group = parseBloodGroup(searchParams.get('blood_group'));
+                  const radius = parseRadius(searchParams.get('radius_km'));
+                  const loc = searchParams.get('location');
+                  const latStr = searchParams.get('lat');
+                  const lngStr = searchParams.get('lng');
+                  if (latStr && lngStr) {
+                    const lat = Number(latStr);
+                    const lng = Number(lngStr);
+                    if (!Number.isNaN(lat) && !Number.isNaN(lng)) {
+                      void executeSearch({ blood_group: group, radius_km: radius, lat, lng });
+                      return;
+                    }
+                  }
+                  if (loc) {
+                    void executeSearch({ blood_group: group, radius_km: radius, location: loc });
+                  }
+                }}
                 leftIcon={<RefreshCw className="h-4 w-4" />}
               >
                 Retry

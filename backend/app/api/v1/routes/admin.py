@@ -13,7 +13,7 @@ from app.services.admin_service import AdminService
 
 router = APIRouter(
     prefix="/admin",
-    tags=["Admin (Auth Required - Phase 05)"],
+    tags=["Admin"],
     dependencies=[Depends(require_admin)],
 )
 

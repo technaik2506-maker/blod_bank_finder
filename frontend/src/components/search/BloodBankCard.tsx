@@ -14,6 +14,10 @@ export function BloodBankCard({
   isSelected,
   onSelect,
 }: BloodBankCardProps) {
+  const safeDirectionsUrl =
+    /^https?:\/\//i.test(bank.directions_url) ? bank.directions_url : '#';
+  const safeTelHref = `tel:${bank.phone.replace(/[^\d+()\s-]/g, '')}`;
+
   return (
     <article
       id={`bank-card-${bank.id}`}
@@ -76,7 +80,7 @@ export function BloodBankCard({
 
       <div className="mt-4 flex flex-wrap items-center gap-2.5">
         <a
-          href={`tel:${bank.phone}`}
+          href={safeTelHref}
           onClick={(e) => e.stopPropagation()}
           className="inline-flex h-9 items-center justify-center gap-1.5 rounded-lg bg-brand-600 px-3.5 text-sm font-medium text-white shadow-sm hover:bg-brand-700"
         >
@@ -85,7 +89,7 @@ export function BloodBankCard({
         </a>
 
         <a
-          href={bank.directions_url}
+          href={safeDirectionsUrl}
           target="_blank"
           rel="noopener noreferrer"
           onClick={(e) => e.stopPropagation()}
