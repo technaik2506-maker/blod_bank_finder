@@ -142,9 +142,18 @@ class TestJwtAndConfigSecurity:
         assert digest != raw
         assert len(digest) == 64
 
-    def test_production_requires_distinct_non_placeholder_secrets(self) -> None:
+    def test_production_requires_distinct_non_placeholder_secrets(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.delenv("JWT_ACCESS_SECRET", raising=False)
+        monkeypatch.delenv("JWT_REFRESH_SECRET", raising=False)
+
         with pytest.raises(ValidationError):
-            Settings(APP_ENV="production", REPOSITORY_BACKEND="postgresql")
+            Settings(
+                APP_ENV="production",
+                REPOSITORY_BACKEND="postgresql",
+                _env_file=None,
+            )
 
         with pytest.raises(ValidationError):
             Settings(

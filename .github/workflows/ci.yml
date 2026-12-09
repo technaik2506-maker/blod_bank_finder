@@ -117,7 +117,7 @@ jobs:
 
       - name: Ensure no .env secret files are committed
         run: |
-          if git ls-files | grep -E '(^|/)\.env($|\.[^e])'; then
+          if git ls-files | grep -E '(^|/)\.env($|\.)' | grep -vq '\.example$'; then
             echo "ERROR: Real .env file is tracked in Git!"
             exit 1
           fi
